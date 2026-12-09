@@ -149,7 +149,7 @@
     r.date = { d: d, dayOfMonth: dayOfMonth, wd: wdFound, strictWd: strictWd, proxSemana: proxSemana, proxMes: proxMes };
 
     // --- hora ---
-    var T = '(\\d{1,2})(?::(\\d{2})|\\s*(?:h|hs|hrs)\\s*(\\d{2})?)?';
+    var T = '(\\d{1,2})(?::(\\d{2})(?:\\s*(?:hs|hrs|h)\\b)?|\\s*(?:h|hs|hrs)\\s*(\\d{2})?)?';
     var PER = '(?:\\s*(?:da|de|na|pela)\\s+(manha|tarde|noite|madrugada))?';
     if ((mt = ctx.take(new RegExp('\\b(?:das?|de)\\s+' + T + '\\s+(?:as|a|ate)\\s+' + T + PER + '\\b'), function (m) { return +m[1] <= 24 && +m[4] <= 24; }))) {
       var per = mt[7] || null;
@@ -164,7 +164,7 @@
       r.time = { h: 12, m: 0 };
     } else if (ctx.take(/\bmeia[- ]?noite\b/)) {
       r.time = { h: 0, m: 0 };
-    } else if ((mt = ctx.take(new RegExp('(?:\\b(?:as|a|pelas?|por\\s+volta\\s+das?|ate\\s+as)\\s+)?(?<![\\d/:])(\\d{1,2})(?::(\\d{2})\\b|\\s*(?:horas?\\b|(?:hs|hrs|h)(?=\\d{2}(?!\\d))|(?:hs|hrs|h)\\b)\\s*(\\d{2})?(?!\\d))' + PER), function (m) { return +m[1] <= 24 && !(m[3] != null && +m[3] > 59) && !(m[2] != null && +m[2] > 59); }))) {
+    } else if ((mt = ctx.take(new RegExp('(?:\\b(?:as|a|pelas?|por\\s+volta\\s+das?|ate\\s+as)\\s+)?(?<![\\d/:])(\\d{1,2})(?::(\\d{2})(?:\\s*(?:horas?|hs|hrs|h))?\\b|\\s*(?:horas?\\b|(?:hs|hrs|h)(?=\\d{2}(?!\\d))|(?:hs|hrs|h)\\b)\\s*(\\d{2})?(?!\\d))' + PER), function (m) { return +m[1] <= 24 && !(m[3] != null && +m[3] > 59) && !(m[2] != null && +m[2] > 59); }))) {
       r.time = { h: hourFix(parseInt(mt[1], 10), mt[4] || null, true), m: parseInt(mt[2] || mt[3] || '0', 10) };
     } else if ((mt = ctx.take(new RegExp('\\b(?:as|a|pelas?)\\s+(\\d{1,2})\\b(?!\\s*(?:/|min|dias?|semanas?|mes|anos?|vezes|pessoas?))' + PER), function (m) { return +m[1] <= 24; }))) {
       r.time = { h: hourFix(parseInt(mt[1], 10), mt[2] || null, false), m: 0 };

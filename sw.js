@@ -1,6 +1,6 @@
 /* Agenda Chat: guarda o app no celular para abrir sem internet e mostra os avisos.
    Ao publicar uma versão nova, aumente VERSAO. */
-const VERSAO = 'v5';
+const VERSAO = 'v6';
 const CACHE = 'agenda-' + VERSAO;
 const ARQUIVOS = [
   './', './index.html', './parser.js', './manifest.webmanifest',
