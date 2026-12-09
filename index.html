@@ -191,7 +191,7 @@ svg{display:block}
 <div id="scrim" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div>
 <div id="toast" hidden></div>
 
-<script src="parser.js"></script>
+<script src="parser.js?v=7"></script><!-- ao mudar o parser, troque o ?v= aqui e em sw.js -->
 <script>
 (function(){
 'use strict';
@@ -351,7 +351,7 @@ function addMsgQuiet(m){ m.id = uid(); m.ts = Date.now(); S.msgs.push(m); }
 function createFrom(r){
   var e = newEventFrom(r);
   S.events.push(e);
-  var m = { role: 'bot', text: 'Anotado!' + (r.guessedTime ? ' Coloquei ' + hm(new Date(e.start)) + ' — toque em Editar se quiser outro horário.' : (r.hasTime ? '' : ' Marquei como dia todo (te aviso às 08:00).')), eventId: e.id };
+  var m = { role: 'bot', text: 'Anotado!' + (r.guessedTime ? ' Coloquei ' + hm(new Date(e.start)) + ' — toque em Editar se quiser outro horário.' : (r.hasTime ? '' : ' Marquei como dia todo' + (fireAtOf(e, new Date(e.start)) > Date.now() ? ' (te aviso às 08:00).' : '.'))), eventId: e.id };
   addMsgQuiet(Object.assign(m, { id: uid(), ts: Date.now() }));
   save(); renderMsgs(true); renderCal(); renderNext(); tick();
   if (S.cfg.autoCal) openGoogle(e, true);
@@ -616,6 +616,8 @@ function tick(){
   occ(from, to).forEach(function(o){
     var at = fireAtOf(o.ev, o.date), k = o.ev.id + '|' + o.key;
     if (at == null || at > now || now - at > 12 * 3600000 || S.fired[k]) return;
+    /* criado depois da hora do aviso (ex.: "dia todo" anotado à tarde): não avisa na hora, já está na tela */
+    if (o.ev.created && o.ev.created > at) { S.fired[k] = now; changed = true; return; }
     var endMs = o.date.getTime() + (o.ev.allDay ? 86400000 : o.ev.durMin * 60000);
     if (now > endMs) { S.fired[k] = now; return; }
     S.fired[k] = now; changed = true;

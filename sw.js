@@ -1,14 +1,17 @@
 /* Agenda Chat: guarda o app no celular para abrir sem internet e mostra os avisos.
    Ao publicar uma versão nova, aumente VERSAO. */
-const VERSAO = 'v6';
+const VERSAO = 'v7';
 const CACHE = 'agenda-' + VERSAO;
 const ARQUIVOS = [
-  './', './index.html', './parser.js', './manifest.webmanifest',
+  './', './index.html', './parser.js?v=7', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './favicon-64.png'
 ];
 
+/* cache: 'reload' = busca na internet, nunca a cópia antiga guardada pelo navegador */
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE)
+    .then(c => c.addAll(ARQUIVOS.map(u => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -39,7 +42,7 @@ self.addEventListener('fetch', e => {
       const cache = await caches.open(CACHE);
       try {
         const net = await Promise.race([
-          fetch(req),
+          fetch(req.url, { cache: 'no-cache' }), // confere com o site se há versão nova
           new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3000))
         ]);
         if (net && net.ok) cache.put(req, net.clone());
