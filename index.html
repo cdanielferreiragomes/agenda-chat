@@ -129,7 +129,7 @@ svg{display:block}
 .wds{display:flex;gap:6px}
 .wds button{flex:1;height:40px;border-radius:50%;max-width:44px;border:1px solid var(--line);background:var(--surface);font-weight:600}
 .wds button.on{background:var(--accent);color:var(--on-accent);border-color:transparent}
-.sw{display:flex;align-items:center;justify-content:space-between;height:46px}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:46px;padding:4px 0}
 .sheet-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
 .sheet-acts .btn{flex:1 1 auto;justify-content:center}
 .menu-i{display:flex;width:100%;text-align:left;padding:14px 4px;border-bottom:1px solid var(--line);align-items:center;gap:10px}
@@ -204,8 +204,9 @@ var MES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto
 var MESC = ['jan.','fev.','mar.','abr.','mai.','jun.','jul.','ago.','set.','out.','nov.','dez.'];
 
 /* ---------- estado ---------- */
-var S = { events: [], msgs: [], cfg: { remind: 15, notif: true }, fired: {}, draft: null };
+var S = { events: [], msgs: [], cfg: { remind: 15, notif: true, autoCal: true }, fired: {}, draft: null };
 try { var raw = localStorage.getItem(KEY); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
+if (S.cfg.autoCal === undefined) S.cfg.autoCal = true;
 function save(){
   if (S.msgs.length > 250) S.msgs = S.msgs.slice(-250);
   var f = Object.keys(S.fired), lim = Date.now() - 3 * 86400000;
@@ -280,7 +281,7 @@ function cardHTML(id){
   var e = findEv(id);
   if (!e) return '<div class="card gone"><div class="row"><div class="ico">' + CAL_ICO + '</div><div><div class="t">Compromisso apagado</div></div></div></div>';
   return '<div class="card" data-ev="' + e.id + '"><div class="row"><div class="ico">' + CAL_ICO + '</div><div><div class="t">' + esc(e.title) + '</div><div class="m">' + esc(metaTxt(e)) + '</div></div></div>' +
-    '<div class="acts"><button class="btn pri" data-a="ics">Salvar no celular</button><button class="btn" data-a="edit">Editar</button><button class="btn dng" data-a="del">Apagar</button></div></div>';
+    '<div class="acts"><button class="btn pri" data-a="gcal">' + (e.savedCal ? '✓ Na agenda' : 'Salvar na agenda') + '</button><button class="btn" data-a="edit">Editar</button><button class="btn dng" data-a="del">Apagar</button></div></div>';
 }
 function renderMsgs(scroll){
   var h = '', last = '';
@@ -352,6 +353,7 @@ function createFrom(r){
   var m = { role: 'bot', text: 'Anotado!' + (r.guessedTime ? ' Coloquei ' + hm(new Date(e.start)) + ' — toque em Editar se quiser outro horário.' : (r.hasTime ? '' : ' Marquei como dia todo (te aviso às 08:00).')), eventId: e.id };
   addMsgQuiet(Object.assign(m, { id: uid(), ts: Date.now() }));
   save(); renderMsgs(true); renderCal(); renderNext(); tick();
+  if (S.cfg.autoCal) openGoogle(e, true);
 }
 function rangeFor(r){
   var d = P.midnight(r.date);
@@ -391,7 +393,18 @@ function downloadICS(e){
   toast('Arquivo baixado. Toque nele para abrir na agenda.');
 }
 function safeName(t){ return String(t).replace(/[^\w\- ]+/g, '').trim().slice(0, 40) || 'compromisso'; }
-function openGoogle(e){ window.open(P.googleURL(evD(e)), '_blank', 'noopener'); }
+/* Abre o Google Agenda com o evento preenchido; a pessoa só toca em Salvar.
+   auto = chamado logo após criar (pode ser bloqueado se não veio de um toque, ex.: voz). */
+function openGoogle(e, auto){
+  var u = P.googleURL(evD(e));
+  var w = null;
+  try { w = window.open(u, '_blank'); } catch (x) {}
+  if (!w) {
+    if (auto) { toast('Toque em "Salvar na agenda" para mandar para a agenda do celular'); return; }
+    location.href = u; // sem janela nova: abre no lugar
+  }
+  e.savedCal = Date.now(); save(); renderMsgs(false);
+}
 
 function deleteEvent(id, onlyKey){
   var e = findEv(id); if (!e) return;
@@ -440,7 +453,7 @@ function openEdit(id, dayHint, key){
     [['DAILY', 'Todo dia'], ['WEEKLY', 'Toda semana'], ['MONTHLY', 'Todo mês'], ['YEARLY', 'Todo ano']].map(function(x){ return '<option value="' + x[0] + '"' + (x[0] === freq ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></div>' +
     '<div class="f" id="eWdBox"' + (freq === 'WEEKLY' ? '' : ' hidden') + '><label>Nos dias</label><div class="wds">' + ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(function(l, i){ return '<button type="button" data-wd="' + i + '" class="' + (by.indexOf(i) >= 0 ? 'on' : '') + '">' + l + '</button>'; }).join('') + '</div></div>' +
     '<div class="sheet-acts"><button class="btn pri" id="eSave">Salvar</button><button class="btn" id="eCancel">Cancelar</button></div>' +
-    (isNew ? '' : '<div class="sheet-acts"><button class="btn" id="eIcs">Salvar no celular</button><button class="btn" id="eG">Google Agenda</button><button class="btn dng" id="eDel">Apagar</button></div>');
+    (isNew ? '' : '<div class="sheet-acts"><button class="btn" id="eG">Salvar na agenda</button><button class="btn" id="eIcs">Baixar .ics</button><button class="btn dng" id="eDel">Apagar</button></div>');
   openSheet(html);
   var sh = $('#sheet');
   $('#eA').onchange = function(){ $('#eH').disabled = this.checked; $('#eU').disabled = this.checked; };
@@ -469,6 +482,7 @@ function openEdit(id, dayHint, key){
     if (isNew) { data.id = uid(); data.exdates = []; data.created = Date.now(); S.events.push(data); }
     else Object.assign(e, data);
     save(); closeSheet(); renderAll(); tick(); toast('Salvo');
+    if (isNew && S.cfg.autoCal) openGoogle(data, true);
   };
   if (!isNew) {
     $('#eIcs').onclick = function(){ downloadICS(e); };
@@ -482,6 +496,7 @@ function openMenu(){
   var perm = ('Notification' in window) ? Notification.permission : 'unsupported';
   openSheet('<h2>Ajustes</h2>' +
     '<div class="f"><label>Aviso padrão dos novos compromissos</label><select id="mR">' + REM.map(function(x){ return '<option value="' + x[0] + '"' + (x[0] === S.cfg.remind ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></div>' +
+    '<div class="sw"><span>Sempre salvar na agenda do celular<br><small style="color:var(--ink-2)">Abre o Google Agenda ao criar; toque em Salvar lá</small></span><input type="checkbox" id="mAC"' + (S.cfg.autoCal ? ' checked' : '') + ' style="width:22px;height:22px;flex:none"></div>' +
     '<button class="menu-i" id="mN">🔔 Avisos neste aparelho: <b>' + (perm === 'granted' ? 'ativados' : perm === 'denied' ? 'bloqueados (libere nas configurações do navegador)' : perm === 'unsupported' ? 'indisponíveis' : 'toque para ativar') + '</b></button>' +
     '<button class="menu-i" id="mAll">📅 Salvar tudo na agenda do celular (.ics)</button>' +
     '<button class="menu-i" id="mExp">⬇️ Fazer backup (arquivo)</button>' +
@@ -490,6 +505,7 @@ function openMenu(){
     '<p class="note">Os avisos aparecem enquanto o app está aberto ou ativo em segundo plano. Para o celular avisar mesmo com o app fechado, use <b>Salvar no celular</b> no compromisso: a agenda do Android passa a cuidar do alarme.</p>' +
     '<div class="sheet-acts"><button class="btn" id="mOk">Fechar</button></div>');
   $('#mR').onchange = function(){ S.cfg.remind = +this.value; save(); };
+  $('#mAC').onchange = function(){ S.cfg.autoCal = this.checked; save(); };
   $('#mOk').onclick = closeSheet;
   $('#mN').onclick = function(){ askNotif(function(){ openMenu(); }); };
   $('#mClr').onclick = function(){ if (confirm('Limpar a conversa? Os compromissos continuam salvos.')) { S.msgs = []; S.draft = null; save(); closeSheet(); welcome(); } };
@@ -680,7 +696,7 @@ $('#msgs').onclick = function(ev){
   var card = b.closest('.card'); if (!card || !card.dataset.ev) return;
   var e = findEv(card.dataset.ev); if (!e) return;
   var a = b.dataset.a;
-  if (a === 'ics') downloadICS(e);
+  if (a === 'gcal') openGoogle(e);
   else if (a === 'edit') openEdit(e.id);
   else if (a === 'del') askDelete(e.id);
 };
