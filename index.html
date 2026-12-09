@@ -204,9 +204,10 @@ var MES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto
 var MESC = ['jan.','fev.','mar.','abr.','mai.','jun.','jul.','ago.','set.','out.','nov.','dez.'];
 
 /* ---------- estado ---------- */
-var S = { events: [], msgs: [], cfg: { remind: 15, notif: true, autoCal: true }, fired: {}, draft: null };
+var S = { events: [], msgs: [], cfg: { remind: 15, notif: true, autoCal: false }, fired: {}, draft: null };
 try { var raw = localStorage.getItem(KEY); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
-if (S.cfg.autoCal === undefined) S.cfg.autoCal = true;
+/* v5: salvar na agenda virou opcional (os avisos do app funcionam com ele fechado) */
+if (!S.cfg.autoCalV5) { S.cfg.autoCal = false; S.cfg.autoCalV5 = true; }
 function save(){
   if (S.msgs.length > 250) S.msgs = S.msgs.slice(-250);
   var f = Object.keys(S.fired), lim = Date.now() - 3 * 86400000;
@@ -281,7 +282,7 @@ function cardHTML(id){
   var e = findEv(id);
   if (!e) return '<div class="card gone"><div class="row"><div class="ico">' + CAL_ICO + '</div><div><div class="t">Compromisso apagado</div></div></div></div>';
   return '<div class="card" data-ev="' + e.id + '"><div class="row"><div class="ico">' + CAL_ICO + '</div><div><div class="t">' + esc(e.title) + '</div><div class="m">' + esc(metaTxt(e)) + '</div></div></div>' +
-    '<div class="acts"><button class="btn pri" data-a="gcal">' + (e.savedCal ? '✓ Na agenda' : 'Salvar na agenda') + '</button><button class="btn" data-a="edit">Editar</button><button class="btn dng" data-a="del">Apagar</button></div></div>';
+    '<div class="acts"><button class="btn" data-a="gcal">' + (e.savedCal ? '✓ Na agenda' : 'Salvar na agenda') + '</button><button class="btn" data-a="edit">Editar</button><button class="btn dng" data-a="del">Apagar</button></div></div>';
 }
 function renderMsgs(scroll){
   var h = '', last = '';
@@ -395,25 +396,8 @@ function downloadICS(e){
 function safeName(t){ return String(t).replace(/[^\w\- ]+/g, '').trim().slice(0, 40) || 'compromisso'; }
 /* Abre o Google Agenda com o evento preenchido; a pessoa só toca em Salvar.
    auto = chamado logo após criar (pode ser bloqueado se não veio de um toque, ex.: voz). */
-/* No Android: abre a tela "novo evento" do app de agenda do próprio celular (intent),
-   já preenchida. Se o celular não aceitar, o Chrome cai na página do Google Agenda. */
-function androidIntent(e, webUrl){
-  var s = new Date(e.start), b, en;
-  if (e.allDay) { b = Date.UTC(s.getFullYear(), s.getMonth(), s.getDate()); en = b + 86400000; }
-  else { b = s.getTime(); en = b + (e.durMin || 60) * 60000; }
-  var x = 'intent:#Intent;action=android.intent.action.INSERT;type=vnd.android.cursor.dir/event' +
-    ';S.title=' + encodeURIComponent(e.title) + ';l.beginTime=' + b + ';l.endTime=' + en;
-  if (e.allDay) x += ';B.allDay=true';
-  if (e.recur) x += ';S.rrule=' + encodeURIComponent(P.rrule(e.recur));
-  return x + ';S.browser_fallback_url=' + encodeURIComponent(webUrl) + ';end';
-}
 function openGoogle(e, auto){
   var u = P.googleURL(evD(e));
-  if (/Android/i.test(navigator.userAgent)) {
-    location.href = androidIntent(e, u);
-    e.savedCal = Date.now(); save(); renderMsgs(false);
-    return;
-  }
   var w = null;
   try { w = window.open(u, '_blank'); } catch (x) {}
   if (!w) {
