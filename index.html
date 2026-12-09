@@ -395,8 +395,25 @@ function downloadICS(e){
 function safeName(t){ return String(t).replace(/[^\w\- ]+/g, '').trim().slice(0, 40) || 'compromisso'; }
 /* Abre o Google Agenda com o evento preenchido; a pessoa só toca em Salvar.
    auto = chamado logo após criar (pode ser bloqueado se não veio de um toque, ex.: voz). */
+/* No Android: abre a tela "novo evento" do app de agenda do próprio celular (intent),
+   já preenchida. Se o celular não aceitar, o Chrome cai na página do Google Agenda. */
+function androidIntent(e, webUrl){
+  var s = new Date(e.start), b, en;
+  if (e.allDay) { b = Date.UTC(s.getFullYear(), s.getMonth(), s.getDate()); en = b + 86400000; }
+  else { b = s.getTime(); en = b + (e.durMin || 60) * 60000; }
+  var x = 'intent:#Intent;action=android.intent.action.INSERT;type=vnd.android.cursor.dir/event' +
+    ';S.title=' + encodeURIComponent(e.title) + ';l.beginTime=' + b + ';l.endTime=' + en;
+  if (e.allDay) x += ';B.allDay=true';
+  if (e.recur) x += ';S.rrule=' + encodeURIComponent(P.rrule(e.recur));
+  return x + ';S.browser_fallback_url=' + encodeURIComponent(webUrl) + ';end';
+}
 function openGoogle(e, auto){
   var u = P.googleURL(evD(e));
+  if (/Android/i.test(navigator.userAgent)) {
+    location.href = androidIntent(e, u);
+    e.savedCal = Date.now(); save(); renderMsgs(false);
+    return;
+  }
   var w = null;
   try { w = window.open(u, '_blank'); } catch (x) {}
   if (!w) {
