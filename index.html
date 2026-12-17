@@ -135,6 +135,24 @@ svg{display:block}
 .menu-i{display:flex;width:100%;text-align:left;padding:14px 4px;border-bottom:1px solid var(--line);align-items:center;gap:10px}
 .note{font-size:13px;color:var(--ink-2);margin:10px 0 0}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--nav-h) + 34px + env(safe-area-inset-bottom));background:var(--accent);color:var(--on-accent);padding:10px 16px;border-radius:20px;font-size:14px;z-index:30;max-width:90%}
+.seg{display:flex;margin:0 14px 6px;background:var(--surface-2);border-radius:14px;padding:3px;gap:2px}
+.seg button{flex:1;height:34px;border-radius:11px;font-size:14px;font-weight:550;color:var(--ink-2)}
+.seg button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+#panel{flex:1;min-height:0;overflow-y:auto;padding:6px 14px 12px;display:flex;flex-direction:column;gap:10px}
+#panel .card{width:100%}
+.ph{margin:8px 0 0;font-size:14px;font-weight:650;color:var(--ink-2)}
+.chip-s.on{background:var(--accent);color:var(--on-accent);border-color:transparent}
+.lhead{display:flex;align-items:baseline;justify-content:space-between;font-size:18px;margin-top:4px}
+.lhead span{font-size:13px;color:var(--ink-2)}
+.li{display:flex;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.lck{flex:1;display:flex;align-items:center;gap:12px;padding:12px;text-align:left;min-width:0}
+.box{width:24px;height:24px;border-radius:7px;border:2px solid var(--ink-3);display:grid;place-items:center;font-size:14px;font-weight:700;flex:none}
+.li.done .box{background:var(--ok);border-color:var(--ok);color:#fff}
+.li.done .lt{text-decoration:line-through;color:var(--ink-3)}
+.lx{width:44px;height:44px;font-size:22px;color:var(--ink-3);flex:none}
+.shr{font-size:13px;color:var(--ink-2);margin:-4px 0 2px}
+.shr b{color:var(--ink);letter-spacing:.04em}
+.codebox{font-size:30px;font-weight:700;letter-spacing:.1em;text-align:center;padding:18px 8px;margin:6px 0 14px;border-radius:16px;background:var(--surface);border:1px dashed var(--ink-3);user-select:all}
 @media (min-width:700px){#app{max-width:560px;margin:0 auto;border-inline:1px solid var(--line)}.bar{left:50%;right:auto;width:532px;transform:translateX(-50%)}}
 </style>
 </head>
@@ -147,7 +165,9 @@ svg{display:block}
       <h1>Agenda</h1>
       <button class="iconbtn" id="menuBtn" aria-label="Menu"><svg class="ic" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button>
     </header>
+    <div class="seg" id="seg"><button data-m="agenda" class="on">Agenda</button><button data-m="tasks">Lembretes</button><button data-m="lists">Listas</button></div>
     <div id="msgs" aria-live="polite"></div>
+    <div id="panel" hidden></div>
     <div id="banner" hidden>
       <p>Ative os avisos para eu te chamar na hora do compromisso.</p>
       <button class="btn pri" id="enableNotif">Ativar</button>
@@ -191,7 +211,8 @@ svg{display:block}
 <div id="scrim" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div>
 <div id="toast" hidden></div>
 
-<script src="parser.js?v=7"></script><!-- ao mudar o parser, troque o ?v= aqui e em sw.js -->
+<script src="firebase-config.js"></script>
+<script src="parser.js?v=8"></script><!-- ao mudar o parser, troque o ?v= aqui e em sw.js -->
 <script>
 (function(){
 'use strict';
@@ -208,7 +229,12 @@ var S = { events: [], msgs: [], cfg: { remind: 15, notif: true, autoCal: false }
 try { var raw = localStorage.getItem(KEY); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
 /* v5: salvar na agenda virou opcional (os avisos do app funcionam com ele fechado) */
 if (!S.cfg.autoCalV5) { S.cfg.autoCal = false; S.cfg.autoCalV5 = true; }
-function save(){
+/* App Android (APK): avisos agendados no sistema e gravação direta na agenda do celular */
+var NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+if (NATIVE && !S.cfg.nativeV1) { S.cfg.autoCal = true; S.cfg.nativeV1 = true; }
+if (!S.cal) S.cal = {}; // id do compromisso -> { id: id na agenda do celular, sig }
+function save(){ saveRaw(); if (NATIVE && Nat) Nat.changed(); }
+function saveRaw(){
   if (S.msgs.length > 250) S.msgs = S.msgs.slice(-250);
   var f = Object.keys(S.fired), lim = Date.now() - 3 * 86400000;
   f.forEach(function(k){ if (S.fired[k] < lim) delete S.fired[k]; });
@@ -298,6 +324,10 @@ function renderMsgs(scroll){
     else {
       if (m.text) h += '<div class="b ' + (m.role === 'rem' ? 'rem' : 'bot') + '">' + esc(m.text) + '</div>';
       if (m.eventId) h += cardHTML(m.eventId);
+      if (m.taskId) h += taskCard(m.taskId);
+      if (m.listId) h += listCard(m.listId);
+      if (m.pickTasks) h += '<div class="chips">' + m.pickTasks.map(function(id){ var t = findTask(id); return t && !t.done ? '<button class="chip-s" data-tpick="' + id + '">✓ ' + esc(t.title) + '</button>' : ''; }).join('') + '</div>';
+      if (m.listPick) h += '<div class="chips">' + m.listPick.map(function(id){ var l = findList(id); return l ? '<button class="chip-s" data-la="open" data-lid="' + id + '">' + esc(l.name) + '</button>' : ''; }).join('') + '</div>';
       if (m.pick) h += '<div class="chips">' + m.pick.map(function(id){ var e = findEv(id); return e ? '<button class="chip-s" data-pick="' + id + '" data-kind="' + m.pickKind + '">' + esc(e.title) + ' · ' + esc(whenTxt(e)) + '</button>' : ''; }).join('') + '</div>';
       if (m.examples) h += '<div class="chips">' + m.examples.map(function(t){ return '<button class="chip-s" data-ex="' + esc(t) + '">' + esc(t) + '</button>'; }).join('') + '</div>';
     }
@@ -306,11 +336,11 @@ function renderMsgs(scroll){
   box.innerHTML = h;
   if (scroll) box.scrollTop = box.scrollHeight;
 }
-function bot(text, extra){ var m = Object.assign({ role: 'bot', text: text }, extra || {}); return addMsg(m); }
+function bot(text, extra){ var m = Object.assign({ role: 'bot', text: text }, extra || {}); if (typeof MODE !== 'undefined' && MODE !== 'agenda' && text) toast(text); return addMsg(m); }
 
 function welcome(){
   bot('Oi! Eu anoto seus compromissos e te aviso na hora. É só escrever (ou falar) do jeito que você fala:', {
-    examples: ['Dentista amanhã às 15h', 'Tomar vitamina todo sábado às 9h', 'Reunião sexta às 10h me avisa 30 min antes', 'O que tenho amanhã?']
+    examples: ['Dentista amanhã às 15h', 'Tomar vitamina todo sábado às 9h', 'Lembrar todo dia de pagar o João', 'Mercado: arroz, feijão e café', 'O que tenho amanhã?']
   });
 }
 
@@ -325,6 +355,13 @@ function norm(t){ return String(t).toLowerCase().normalize('NFD').replace(/[̀-�
 
 function handle(text){
   addMsgQuiet({ role: 'me', text: text });
+  var x = intent(text);
+  if (MODE === 'tasks' && !(x && (x.kind === 'done' || x.kind === 'task'))) x = taskIntent(x && x.kind === 'eventText' ? x.text : text, true);
+  if (MODE === 'lists' && !(x && /^(?:list|listdel|showlist|lists|done)$/.test(x.kind))) { var cl = curList(); x = { kind: 'list', name: cl ? cl.name : 'Compras', items: splitItems(text) }; }
+  if (x) { S.draft = null; return doIntent(x); }
+  handleEvent(text);
+}
+function handleEvent(text){
   var now = new Date(), r;
   if (S.draft) {
     r = P.parse(text, now);
@@ -354,7 +391,7 @@ function createFrom(r){
   var m = { role: 'bot', text: 'Anotado!' + (r.guessedTime ? ' Coloquei ' + hm(new Date(e.start)) + ' — toque em Editar se quiser outro horário.' : (r.hasTime ? '' : ' Marquei como dia todo' + (fireAtOf(e, new Date(e.start)) > Date.now() ? ' (te aviso às 08:00).' : '.'))), eventId: e.id };
   addMsgQuiet(Object.assign(m, { id: uid(), ts: Date.now() }));
   save(); renderMsgs(true); renderCal(); renderNext(); tick();
-  if (S.cfg.autoCal) openGoogle(e, true);
+  if (S.cfg.autoCal && !NATIVE) openGoogle(e, true);
 }
 function rangeFor(r){
   var d = P.midnight(r.date);
@@ -377,8 +414,429 @@ function answerDelete(r){
   bot('Achei mais de um. Qual você quer apagar?', { pick: hit.slice(0, 8).map(function(e){ return e.id; }), pickKind: 'del' });
 }
 
+/* ---------- lembretes até finalizar e listas ---------- */
+if (!S.tasks) S.tasks = [];
+if (!S.lists) S.lists = [];
+var MODE = 'agenda';
+var STOPW = { de:1, da:1, do:1, das:1, dos:1, um:1, uma:1, pro:1, pra:1, para:1, com:1, que:1, eu:1, ja:1, mais:1, minha:1, meu:1 };
+function words(t){ return norm(t).replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(function(w){ return w.length >= 3 && !STOPW[w]; }); }
+function cap(t){ t = String(t).trim(); return t.charAt(0).toUpperCase() + t.slice(1); }
+function findTask(id){ for (var i = 0; i < S.tasks.length; i++) if (S.tasks[i].id === id) return S.tasks[i]; return null; }
+function findList(id){ for (var i = 0; i < S.lists.length; i++) if (S.lists[i].id === id) return S.lists[i]; return null; }
+function listByName(name){ var n = norm(name).trim(); for (var i = 0; i < S.lists.length; i++) if (norm(S.lists[i].name) === n) return S.lists[i]; return null; }
+function curList(){ return findList(S.curList) || S.lists[S.lists.length - 1] || null; }
+function minsTxt(m){ return pad(Math.floor(m / 60)) + ':' + pad(m % 60); }
+function everyTxt(n){ return n > 1 ? 'a cada ' + n + ' dias' : 'todo dia'; }
+function taskMeta(t){ return t.done ? 'Finalizado ' + dayLabel(new Date(t.done)) : everyTxt(t.every) + ' às ' + minsTxt(t.time) + ' · até você finalizar'; }
+function splitItems(s){
+  return String(s).split(/\s*(?:,|;|\n|\s+e\s+)\s*/).map(function(x){ return x.replace(/^(?:o|a|os|as|um|uma)\s+/i, '').trim(); }).filter(Boolean).map(cap);
+}
+/* tira um trecho achado no texto sem acento (mesmo tamanho do original) */
+function cutSpan(raw, t, re){
+  var m = t.match(re); if (!m) return null;
+  var i = m.index, j = i + m[0].length;
+  return { m: m, raw: (raw.slice(0, i) + ' ' + raw.slice(j)).replace(/\s+/g, ' ').trim(), t: (t.slice(0, i) + ' ' + t.slice(j)).replace(/\s+/g, ' ').trim() };
+}
+
+/* "pagar o João", "de 2 em 2 dias às 18h" → lembrete até finalizar */
+function taskIntent(rest, force){
+  var raw = rest.trim(), t = norm(raw), every = 1, c;
+  var cut = t.search(/\s*\bate\s+(?:eu|que|o\s+dia\s+que|pagar|resolver|fazer|finalizar|concluir|terminar|conseguir)\b/);
+  if (cut >= 0) { raw = raw.slice(0, cut).trim(); t = t.slice(0, cut).trim(); }
+  if ((c = cutSpan(raw, t, /\bde\s+(\d+)\s+em\s+\d+\s+dias\b/)) || (c = cutSpan(raw, t, /\ba\s+cada\s+(\d+|dois|duas|tres)\s+dias\b/))) {
+    every = { dois: 2, duas: 2, tres: 3 }[c.m[1]] || parseInt(c.m[1], 10) || 1; raw = c.raw; t = c.t;
+  }
+  if ((c = cutSpan(raw, t, /\b(?:todo\s+santo\s+dia|todos\s+os\s+dias|todo\s+dia|diariamente)\b/))) { raw = c.raw; t = c.t; }
+  raw = raw.replace(/^(?:de|que)\s+/i, '').trim();
+  if (!raw) return null;
+  var r = P.parse(raw, new Date());
+  if (!force && r && r.kind === 'event' && r.start && r.hasDate && !r.recur) return { kind: 'eventText', text: raw };
+  var time = (r && r.kind === 'event' && r.start && r.hasTime) ? r.start.getHours() * 60 + r.start.getMinutes() : (S.cfg.taskTime != null ? S.cfg.taskTime : 540);
+  var title = (r && r.kind === 'event' && r.title) ? r.title : cap(raw);
+  return { kind: 'task', title: cap(title), every: Math.max(1, Math.min(30, every)), time: time };
+}
+
+function intent(text){
+  var raw = text.trim(), t = norm(raw), m, pr;
+  // finalizar: "paguei o João", "ok finalizar", "feito João"
+  m = t.match(/^(?:ok[!.,\s]*)?(finaliz\w*|conclu\w*|feito|pronto|resolvid[oa]|resolvi|paguei|liguei|comprei|fiz|mandei|enviei|entreguei|busquei|levei|devolvi|renovei|cancelei|ja\s+\w+)\b[\s:,!.-]*(.*)$/);
+  if (m) {
+    var term = raw.slice(raw.length - m[2].length).trim();
+    pr = term ? P.parse(term, new Date()) : null;
+    if (!(pr && pr.kind === 'event' && pr.start && pr.hasTime && pr.hasDate)) return { kind: 'done', verb: m[1], term: term };
+  }
+  // lembrete: "lembrar todo dia de pagar o João", "me lembra de ...", "não me deixa esquecer de ..."
+  m = t.match(/^(?:(?:me\s+)?lembr(?:a|e|ar|ete)(?:\s+(?:me|eu))?|nao\s+(?:me\s+)?deix(?:a|e|ar)\s+(?:eu\s+)?esquecer)\b[\s:,-]*(.+)$/);
+  if (m) return taskIntent(raw.slice(raw.length - m[1].length), false);
+  // ver listas
+  if (/^(?:minhas\s+|ver\s+(?:as\s+)?)?listas\??$/.test(t)) return { kind: 'lists' };
+  m = t.match(/^(?:(?:ver|veja|mostr\w*|abr\w*|o\s+que\s+tem\s+n[ao])\s+)?(?:a\s+)?lista\s+(?:de\s+|do\s+|da\s+|das\s+|dos\s+)?([a-z0-9 ]{2,30}?)\s*\??$/);
+  if (m) return { kind: 'showlist', name: m[1] };
+  m = t.match(/^o\s+que\s+(?:tem|falta)\s+n[ao]s?\s+([a-z0-9 ]{2,30}?)\s*\??$/);
+  if (m && listByName(m[1])) return { kind: 'showlist', name: m[1] };
+  // tirar da lista: "tira o leite do mercado"
+  m = t.match(/^(?:tir\w*|remov\w*|apag\w*|exclu\w*)\s+(.+?)\s+d[aoe]s?\s+(lista\s+(?:de\s+|do\s+|da\s+|das\s+|dos\s+)?)?([a-z0-9 ]{2,30})$/);
+  if (m && (m[2] || listByName(m[3]))) return { kind: 'listdel', name: m[3], items: splitItems(raw.substr(t.indexOf(m[1]), m[1].length)) };
+  // "mercado: arroz, feijão" / "lista do mercado: ..."
+  m = t.match(/^(?:lista\s+(?:de\s+|do\s+|da\s+|das\s+|dos\s+)?)?([a-z0-9 ]{2,30}?)\s*:\s*(.+)$/);
+  if (m && (/^lista/.test(t) || m[1].trim().split(' ').length <= 3)) {
+    var itemsRaw = raw.slice(raw.length - m[2].length);
+    pr = P.parse(itemsRaw, new Date());
+    if (!(pr && pr.kind === 'event' && (pr.hasDate || pr.hasTime))) return { kind: 'list', name: raw.substr(t.indexOf(m[1]), m[1].length), items: splitItems(itemsRaw) };
+  }
+  // "coloca leite e ovos no mercado", "adiciona arroz na lista de compras"
+  m = t.match(/^(?:adicion\w*|acrescent\w*|coloc\w*|inclu\w*|anot\w*|bot\w*|poe|por|ponha)\s+(.+?)\s+(?:n[ao]s?|em)\s+(?:minha\s+)?(lista\s+(?:de\s+|do\s+|da\s+|das\s+|dos\s+)?)?([a-z0-9 ]{2,30})$/);
+  if (m && (m[2] || listByName(m[3]))) return { kind: 'list', name: raw.substr(t.lastIndexOf(m[3]), m[3].length), items: splitItems(raw.substr(t.indexOf(m[1]), m[1].length)) };
+  // "arroz na lista do mercado"
+  m = t.match(/^(.+?)\s+(?:n[ao]|para\s+a|pra)\s+lista\s+(?:de\s+|do\s+|da\s+|das\s+|dos\s+)?([a-z0-9 ]{2,30})$/);
+  if (m) return { kind: 'list', name: raw.substr(t.lastIndexOf(m[2]), m[2].length), items: splitItems(raw.substr(0, m[1].length)) };
+  return null;
+}
+
+function doIntent(x){
+  if (x.kind === 'eventText') return handleEvent(x.text);
+  if (x.kind === 'task') return createTask(x);
+  if (x.kind === 'done') return doDone(x);
+  if (x.kind === 'list') return addToList(x.name, x.items);
+  if (x.kind === 'listdel') return delFromList(x.name, x.items);
+  if (x.kind === 'showlist') {
+    var l = listByName(x.name);
+    if (!l) { save(); return bot('Não tenho a lista "' + x.name + '". Para criar, escreva: ' + cap(x.name) + ': item 1, item 2'); }
+    S.curList = l.id; save(); return bot('Lista ' + l.name + ':', { listId: l.id });
+  }
+  if (x.kind === 'lists') {
+    if (!S.lists.length) { save(); return bot('Você ainda não tem listas. Ex.: "Mercado: arroz, feijão e café".'); }
+    save(); return bot('Suas listas:', { listPick: S.lists.map(function(l){ return l.id; }) });
+  }
+}
+function createTask(x){
+  var t = { id: uid(), title: x.title, every: x.every || 1, time: x.time, created: Date.now(), done: null };
+  S.tasks.push(t);
+  bot('Combinado! Vou te lembrar ' + everyTxt(t.every) + ' às ' + minsTxt(t.time) + ' até você tocar em Finalizar.', { taskId: t.id });
+  renderPanel();
+}
+function finishTask(t){
+  t.done = Date.now();
+  bot('✓ Finalizado: "' + t.title + '". Não te lembro mais disso.');
+  renderPanel();
+}
+function doDone(x){
+  var act = S.tasks.filter(function(t){ return !t.done; });
+  var q = words(x.term), stem = norm(x.verb).replace(/^ja\s+/, '').slice(0, 3), best = null, bs = 0;
+  act.forEach(function(t){
+    var w = words(t.title), s = 0;
+    q.forEach(function(a){ if (w.some(function(b){ return b === a || (a.length >= 4 && b.length >= 4 && b.slice(0, 4) === a.slice(0, 4)); })) s += 2; });
+    if (stem.length === 3 && !/^(?:fin|con|fei|pro|res)/.test(stem) && w.some(function(b){ return b.slice(0, 3) === stem; })) s += 1;
+    if (s > bs) { bs = s; best = t; }
+  });
+  if (!q.length && act.length === 1) { best = act[0]; bs = 2; }
+  if (best && bs >= 2) return finishTask(best);
+  if (q.length && checkItems(x.term)) return;
+  if (act.length) { save(); return bot(q.length ? 'Não achei esse lembrete. Qual você quer finalizar?' : 'Qual lembrete você quer finalizar?', { pickTasks: act.map(function(t){ return t.id; }) }); }
+  save(); bot('Você não tem lembretes abertos.');
+}
+function checkItems(term){
+  var want = splitItems(term).map(norm), done = [];
+  S.lists.forEach(function(l){
+    l.items.forEach(function(it){ if (!it.del && !it.done && want.indexOf(norm(it.text)) >= 0) { it.done = Date.now(); touch(it); done.push(it.text + ' (' + l.name + ')'); pokeSync(); } });
+  });
+  if (!done.length) return false;
+  bot('✓ Marquei: ' + done.join(', ')); renderPanel();
+  return true;
+}
+function addToList(name, items){
+  if (!items.length) { save(); return bot('O que coloco na lista ' + cap(name) + '?'); }
+  var l = listByName(name);
+  if (!l) { l = { id: uid(), name: cap(name), items: [], created: Date.now() }; S.lists.push(l); }
+  var added = [];
+  items.forEach(function(txt){
+    var ex = l.items.filter(function(it){ return norm(it.text) === norm(txt); })[0];
+    if (ex) { if (ex.done || ex.del) { ex.done = null; ex.del = false; touch(ex); added.push(txt); } return; }
+    l.items.push({ id: uid(), text: txt, done: null, at: Date.now(), u: Date.now() }); added.push(txt);
+  });
+  l.changed = Date.now(); S.curList = l.id; pokeSync();
+  bot(added.length ? 'Coloquei na lista ' + l.name + ': ' + added.join(', ') : 'Isso já está na lista ' + l.name + '.', { listId: l.id });
+  renderPanel();
+}
+function delFromList(name, items){
+  var l = listByName(name); if (!l) { save(); return bot('Não tenho a lista "' + name + '".'); }
+  var want = items.map(norm), n = liveItems(l).length;
+  removeItems(l, function(it){ return want.indexOf(norm(it.text)) >= 0; });
+  l.changed = Date.now(); pokeSync();
+  bot(liveItems(l).length < n ? 'Tirei da lista ' + l.name + '.' : 'Não achei isso na lista ' + l.name + '.', { listId: l.id });
+  renderPanel();
+}
+
+/* cartões */
+var BELL_ICO = '<svg class="ic" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>';
+var LIST_ICO = '<svg class="ic" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>';
+function taskCard(id){
+  var t = findTask(id);
+  if (!t) return '<div class="card gone"><div class="row"><div class="ico">' + BELL_ICO + '</div><div><div class="t">Lembrete apagado</div></div></div></div>';
+  return '<div class="card' + (t.done ? ' gone' : '') + '"><div class="row"><div class="ico">' + BELL_ICO + '</div><div><div class="t">' + esc(t.title) + '</div><div class="m">' + esc(taskMeta(t)) + '</div></div></div>' +
+    '<div class="acts">' + (t.done ? '<button class="btn" data-ta="reopen" data-tid="' + t.id + '">Reabrir</button>' : '<button class="btn pri" data-ta="done" data-tid="' + t.id + '">✓ Finalizar</button><button class="btn" data-ta="edit" data-tid="' + t.id + '">Editar</button>') +
+    '<button class="btn dng" data-ta="del" data-tid="' + t.id + '">Apagar</button></div></div>';
+}
+function listCard(id){
+  var l = findList(id);
+  if (!l) return '<div class="card gone"><div class="row"><div class="ico">' + LIST_ICO + '</div><div><div class="t">Lista apagada</div></div></div></div>';
+  var open = liveItems(l).filter(function(it){ return !it.done; });
+  var names = open.slice(0, 8).map(function(it){ return it.text; }).join(', ') + (open.length > 8 ? ' +' + (open.length - 8) : '');
+  return '<div class="card"><div class="row"><div class="ico">' + LIST_ICO + '</div><div><div class="t">' + esc(l.name) + '</div><div class="m">' + (open.length ? esc(names) : 'Tudo marcado ✓') + '</div></div></div>' +
+    '<div class="acts"><button class="btn" data-la="open" data-lid="' + l.id + '">Abrir lista</button></div></div>';
+}
+
+/* filtros Agenda · Lembretes · Listas */
+var PH = { agenda: 'Ex.: dentista amanhã às 15h', tasks: 'Ex.: pagar o João', lists: '' };
+function setMode(m){
+  MODE = m;
+  document.querySelectorAll('#seg button').forEach(function(b){ b.classList.toggle('on', b.dataset.m === m); });
+  $('#msgs').hidden = m !== 'agenda';
+  $('#panel').hidden = m === 'agenda';
+  renderPanel();
+  if (m === 'agenda') { var box = $('#msgs'); box.scrollTop = box.scrollHeight; }
+}
+function renderPanel(){
+  var l = curList();
+  $('#inp').placeholder = MODE === 'lists' ? 'Adicionar em ' + (l ? l.name : 'Compras') + ' (ex.: arroz, café)' : PH[MODE];
+  if (MODE === 'agenda') return;
+  var h = '';
+  if (MODE === 'tasks') {
+    var act = S.tasks.filter(function(t){ return !t.done; }), fin = S.tasks.filter(function(t){ return t.done; }).sort(function(a, b){ return b.done - a.done; });
+    if (!act.length) h += '<div class="empty">Nenhum lembrete aberto. Escreva abaixo o que você não pode esquecer, por exemplo "pagar o João". Eu te lembro todo dia até você finalizar.</div>';
+    act.forEach(function(t){ h += taskCard(t.id); });
+    if (fin.length) { h += '<h3 class="ph">Finalizados</h3>'; fin.slice(0, 15).forEach(function(t){ h += taskCard(t.id); }); }
+  } else {
+    h += '<div class="chips lchips">';
+    S.lists.forEach(function(x){ h += '<button class="chip-s' + (l && x.id === l.id ? ' on' : '') + '" data-la="sel" data-lid="' + x.id + '">' + esc(x.name) + '</button>'; });
+    h += '<button class="chip-s" data-la="new">+ Nova lista</button><button class="chip-s" data-la="join">🔗 Entrar com código</button></div>';
+    if (!l) h += '<div class="empty">Escreva abaixo os itens, separados por vírgula. Eles vão para a lista Compras. Para outra lista: "Farmácia: dipirona, curativo".</div>';
+    else {
+      var li = liveItems(l), open = li.filter(function(it){ return !it.done; }), dn = li.filter(function(it){ return it.done; });
+      h += '<div class="lhead"><b>' + esc(l.name) + '</b><span>' + open.length + (open.length === 1 ? ' item' : ' itens') + '</span></div>';
+      if (l.sync) h += '<div class="shr">🔗 Compartilhada · código <b>' + esc(showCode(l.sync)) + '</b></div>';
+      if (!li.length) h += '<div class="empty">Lista vazia. Escreva os itens abaixo.</div>';
+      open.concat(dn).forEach(function(it){
+        h += '<div class="li' + (it.done ? ' done' : '') + '"><button class="lck" data-la="tog" data-lid="' + l.id + '" data-iid="' + it.id + '"><span class="box">' + (it.done ? '✓' : '') + '</span><span class="lt">' + esc(it.text) + '</span></button><button class="lx" data-la="rm" data-lid="' + l.id + '" data-iid="' + it.id + '" aria-label="Tirar">×</button></div>';
+      });
+      h += '<div class="sheet-acts">' + (dn.length ? '<button class="btn" data-la="clear" data-lid="' + l.id + '">Limpar marcados</button>' : '') +
+        (l.sync ? '<button class="btn" data-la="code" data-lid="' + l.id + '">Ver código</button>' : '<button class="btn" data-la="share" data-lid="' + l.id + '">Compartilhar</button>') +
+        '<button class="btn" data-la="ren" data-lid="' + l.id + '">Renomear</button><button class="btn dng" data-la="dellist" data-lid="' + l.id + '">' + (l.sync ? 'Sair da lista' : 'Apagar lista') + '</button></div>';
+    }
+  }
+  $('#panel').innerHTML = h;
+}
+function openTaskEdit(t){
+  openSheet('<h2>Lembrete</h2>' +
+    '<div class="f"><label>O que lembrar</label><input id="tT" value="' + esc(t.title) + '"></div>' +
+    '<div class="f2"><div class="f"><label>Horário do aviso</label><input id="tH" type="time" value="' + minsTxt(t.time) + '"></div>' +
+    '<div class="f"><label>Repetir</label><select id="tE">' + [[1, 'Todo dia'], [2, 'A cada 2 dias'], [3, 'A cada 3 dias'], [7, 'Toda semana']].map(function(o){ return '<option value="' + o[0] + '"' + (o[0] === t.every ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>' +
+    '<div class="sheet-acts"><button class="btn" id="tX">Cancelar</button><button class="btn pri" id="tS">Salvar</button></div>');
+  $('#tX').onclick = closeSheet;
+  $('#tS').onclick = function(){
+    var title = $('#tT').value.trim(); if (!title) return toast('Escreva o lembrete');
+    var hh = ($('#tH').value || '09:00').split(':');
+    t.title = title; t.time = (+hh[0]) * 60 + (+hh[1] || 0); t.every = +$('#tE').value || 1;
+    save(); closeSheet(); renderAll(); renderPanel(); toast('Salvo');
+  };
+}
+function taskAction(a, id){
+  var t = findTask(id); if (!t) return;
+  if (a === 'done') finishTask(t);
+  else if (a === 'reopen') { t.done = null; t.created = Date.now(); save(); renderAll(); renderPanel(); toast('Reaberto'); }
+  else if (a === 'edit') openTaskEdit(t);
+  else if (a === 'del') { if (confirm('Apagar o lembrete "' + t.title + '"?')) { S.tasks = S.tasks.filter(function(x){ return x.id !== id; }); save(); renderAll(); renderPanel(); toast('Apagado'); } }
+}
+function listAction(a, lid, iid){
+  var l = findList(lid);
+  if (a === 'join') return joinSheet();
+  if (a === 'new') { var n = prompt('Nome da nova lista (ex.: Mercado, Farmácia):'); if (!n || !n.trim()) return; var ex = listByName(n); if (!ex) { ex = { id: uid(), name: cap(n), items: [], created: Date.now() }; S.lists.push(ex); } S.curList = ex.id; save(); return renderPanel(); }
+  if (!l) return;
+  if (a === 'open') { S.curList = l.id; save(); return setMode('lists'); }
+  if (a === 'sel') { S.curList = l.id; save(); return renderPanel(); }
+  if (a === 'share') return shareList(l);
+  if (a === 'code') return codeSheet(l);
+  var it = l.items.filter(function(x){ return x.id === iid; })[0];
+  if (a === 'tog' && it) { it.done = it.done ? null : Date.now(); touch(it); }
+  else if (a === 'rm' && it) removeItems(l, function(x){ return x.id === iid; });
+  else if (a === 'clear') removeItems(l, function(x){ return !!x.done; });
+  else if (a === 'ren') { var nn = prompt('Novo nome da lista:', l.name); if (!nn || !nn.trim()) return; l.name = cap(nn); }
+  else if (a === 'dellist') { if (!confirm(l.sync ? 'Sair da lista "' + l.name + '"? Ela continua existindo para as outras pessoas.' : 'Apagar a lista "' + l.name + '" com todos os itens?')) return; S.lists = S.lists.filter(function(x){ return x.id !== l.id; }); S.curList = null; }
+  l.changed = Date.now(); save(); renderPanel(); renderMsgs(false); pokeSync();
+}
+function extraClick(ev){
+  var b = ev.target.closest('button'); if (!b) return false;
+  if (b.dataset.ta) { taskAction(b.dataset.ta, b.dataset.tid); return true; }
+  if (b.dataset.la) { listAction(b.dataset.la, b.dataset.lid, b.dataset.iid); return true; }
+  if (b.dataset.tpick) { var t = findTask(b.dataset.tpick); if (t && !t.done) finishTask(t); return true; }
+  return false;
+}
+/* lembretes no app aberto (bolha no chat; no site também a notificação) */
+function tickTasks(now){
+  var changed = false, d = new Date(now);
+  S.tasks.forEach(function(t){
+    if (t.done) return;
+    if (t.every > 1 && Math.round((P.midnight(d) - P.midnight(new Date(t.created))) / 86400000) % t.every) return;
+    var at = P.midnight(d).getTime() + t.time * 60000, k = 't|' + t.id + '|' + P.ymd(d);
+    if (now < at || S.fired[k] || t.created > at || now - at > 12 * 3600000) return;
+    S.fired[k] = now; changed = true;
+    addMsgQuiet({ role: 'rem', text: 'Lembrete: ' + t.title, taskId: t.id });
+    if (now - at < 5 * 60000 && !NATIVE) notify('Lembrete', t.title, k);
+    if (!$('#tab-chat').classList.contains('on')) $('#chatDot').hidden = false;
+  });
+  return changed;
+}
+/* próximos avisos de lembretes (para o Android agendar) */
+function taskFires(days){
+  var out = [], now = Date.now(), base = P.midnight(new Date());
+  S.tasks.forEach(function(t){
+    if (t.done) return;
+    for (var i = 0, n = 0; i < days && n < 20; i++) {
+      var d = P.addDays(base, i);
+      if (t.every > 1 && Math.round((d - P.midnight(new Date(t.created))) / 86400000) % t.every) continue;
+      var at = d.getTime() + t.time * 60000;
+      if (at <= now + 1000 || at < t.created) continue;
+      out.push({ t: t, at: at, key: P.ymd(d) }); n++;
+    }
+  });
+  return out;
+}
+
+/* ---------- listas compartilhadas (Firebase Firestore via REST) ---------- */
+var FB = window.AGENDA_FB || null;
+var FS_BASE = FB ? 'https://firestore.googleapis.com/v1/projects/' + FB.projectId + '/databases/(default)/documents' : '';
+var fbBusy = false, fbLast = 0, fbTimer = null;
+function touch(it){ it.u = Date.now(); }
+function liveItems(l){ return l.items.filter(function(it){ return !it.del; }); }
+function removeItems(l, test){
+  if (l.sync) l.items.forEach(function(it){ if (!it.del && test(it)) { it.del = true; touch(it); } });
+  else l.items = l.items.filter(function(it){ return !test(it); });
+}
+function fbToken(){
+  var a = S.fb;
+  if (a && a.token && a.exp > Date.now() + 60000) return Promise.resolve(a.token);
+  function keep(j, tok, ref, ttl){ S.fb = { token: tok, refresh: ref, exp: Date.now() + (+ttl) * 1000 }; saveRaw(); return tok; }
+  function anon(){
+    return fetch('https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=' + FB.apiKey, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ returnSecureToken: true }) })
+      .then(function(r){ return r.json(); }).then(function(j){ if (!j.idToken) throw new Error('auth'); return keep(j, j.idToken, j.refreshToken, j.expiresIn); });
+  }
+  if (a && a.refresh) {
+    return fetch('https://securetoken.googleapis.com/v1/token?key=' + FB.apiKey, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(a.refresh) })
+      .then(function(r){ return r.json(); }).then(function(j){ if (!j.id_token) throw new Error('refresh'); return keep(j, j.id_token, j.refresh_token, j.expires_in); }).catch(anon);
+  }
+  return anon();
+}
+function fbReq(method, path, body){
+  return fbToken().then(function(tok){
+    return fetch(FS_BASE + path, { method: method, headers: { 'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  }).then(function(r){
+    if (!r.ok) { var e = new Error('http ' + r.status); e.status = r.status; throw e; }
+    return r.json();
+  });
+}
+var ITEM_MASK = '?updateMask.fieldPaths=text&updateMask.fieldPaths=done&updateMask.fieldPaths=u&updateMask.fieldPaths=del';
+function putItem(code, it){
+  return fbReq('PATCH', '/listas/' + code + '/itens/' + it.id + ITEM_MASK, { fields: {
+    text: { stringValue: it.text }, done: { integerValue: String(it.done || 0) }, u: { integerValue: String(it.u || 0) }, del: { booleanValue: !!it.del } } });
+}
+function fromDoc(d){
+  var f = d.fields || {};
+  return { id: d.name.split('/').pop(), text: f.text ? f.text.stringValue : '', done: +(f.done && f.done.integerValue || 0) || null, u: +(f.u && f.u.integerValue || 0), del: !!(f.del && f.del.booleanValue) };
+}
+function pullItems(code, tok, acc){
+  return fbReq('GET', '/listas/' + code + '/itens?pageSize=300' + (tok ? '&pageToken=' + encodeURIComponent(tok) : '')).then(function(j){
+    acc = acc.concat((j.documents || []).map(fromDoc));
+    return j.nextPageToken ? pullItems(code, j.nextPageToken, acc) : acc;
+  });
+}
+/* junta o que está no celular com o que está na nuvem: vale a alteração mais recente de cada item */
+function syncList(l){
+  return pullItems(l.sync, null, []).then(function(remote){
+    var byId = {}, push = [];
+    remote.forEach(function(r){ byId[r.id] = r; });
+    l.items.forEach(function(it){
+      if (!it.u) it.u = it.at || l.created || 1;
+      var r = byId[it.id];
+      if (!r || it.u > r.u) push.push(it);
+      else if (r.u > it.u) { it.text = r.text; it.done = r.done; it.del = r.del; it.u = r.u; }
+      delete byId[it.id];
+    });
+    Object.keys(byId).forEach(function(id){ var r = byId[id]; l.items.push({ id: id, text: r.text, done: r.done, del: r.del, u: r.u, at: r.u }); });
+    var lim = Date.now() - 30 * 86400000;
+    l.items = l.items.filter(function(it){ return !(it.del && it.u < lim && push.indexOf(it) < 0); });
+    return push.reduce(function(p, it){ return p.then(function(){ return putItem(l.sync, it); }); }, Promise.resolve());
+  });
+}
+function syncAll(force){
+  if (!FB || fbBusy) return;
+  var shared = S.lists.filter(function(l){ return l.sync; });
+  if (!shared.length) return;
+  if (!force && Date.now() - fbLast < 8000) return;
+  fbBusy = true; fbLast = Date.now();
+  shared.reduce(function(p, l){ return p.then(function(){ return syncList(l).catch(function(){}); }); }, Promise.resolve()).then(function(){
+    fbBusy = false; saveRaw();
+    if (!document.hidden && $('#scrim').hidden) { renderPanel(); renderMsgs(false); }
+  });
+}
+function pokeSync(){ clearTimeout(fbTimer); fbTimer = setTimeout(function(){ fbBusy = false; syncAll(true); }, 700); }
+setInterval(function(){ if (!document.hidden) syncAll(false); }, 15000);
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) syncAll(true); });
+
+function newCode(){
+  var a = 'abcdefghjkmnpqrstuvwxyz23456789', s = '', b = new Uint8Array(10);
+  (window.crypto || window.msCrypto).getRandomValues(b);
+  for (var i = 0; i < 10; i++) s += a.charAt(b[i] % a.length);
+  return s;
+}
+function showCode(c){ return c.slice(0, 5) + '-' + c.slice(5); }
+function cleanCode(t){ return String(t).toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function shareText(l){
+  var txt = 'Entre na minha lista "' + l.name + '" no Agenda Chat: abra Listas › Entrar com código e digite ' + showCode(l.sync);
+  if (NATIVE) return Nat.shareText(txt);
+  if (navigator.share) return navigator.share({ text: txt }).catch(function(){});
+  if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function(){ toast('Texto copiado: cole numa conversa'); });
+}
+function codeSheet(l){
+  openSheet('<h2>Lista compartilhada</h2><p class="note" style="margin-top:0">Quem digitar este código em <b>Listas › Entrar com código</b> passa a ver e editar a lista <b>' + esc(l.name) + '</b> junto com você, em tempo real. Mande só para quem você confia.</p>' +
+    '<div class="codebox">' + esc(showCode(l.sync)) + '</div>' +
+    '<div class="sheet-acts"><button class="btn pri" id="cSend">Enviar código</button><button class="btn" id="cOk">Fechar</button></div>');
+  $('#cSend').onclick = function(){ shareText(l); };
+  $('#cOk').onclick = closeSheet;
+}
+function shareList(l){
+  if (!FB) return toast('Compartilhamento indisponível nesta versão');
+  toast('Criando o código…');
+  var code = newCode();
+  fbReq('PATCH', '/listas/' + code + '?updateMask.fieldPaths=name', { fields: { name: { stringValue: l.name } } }).then(function(){
+    l.items.forEach(function(it){ if (!it.u) it.u = it.at || Date.now(); });
+    l.sync = code; save();
+    return syncList(l);
+  }).then(function(){ saveRaw(); renderPanel(); codeSheet(l); }).catch(function(){ if (l.sync === code && !l.synced) delete l.sync; toast('Sem conexão. Tente de novo com internet.'); renderPanel(); });
+}
+function joinSheet(){
+  openSheet('<h2>Entrar em uma lista</h2><p class="note" style="margin-top:0">Digite o código que a outra pessoa mandou.</p>' +
+    '<div class="f"><input id="jC" placeholder="xxxxx-xxxxx" autocapitalize="none" autocomplete="off" autocorrect="off" spellcheck="false" style="text-align:center;font-size:20px;letter-spacing:.08em"></div>' +
+    '<div class="sheet-acts"><button class="btn" id="jX">Cancelar</button><button class="btn pri" id="jOk">Entrar</button></div>');
+  $('#jX').onclick = closeSheet;
+  setTimeout(function(){ var i = $('#jC'); if (i) i.focus(); }, 150);
+  $('#jOk').onclick = function(){
+    var code = cleanCode($('#jC').value);
+    if (code.length < 8) return toast('Digite o código completo');
+    var ex = S.lists.filter(function(x){ return x.sync === code; })[0];
+    if (ex) { S.curList = ex.id; save(); closeSheet(); renderPanel(); return toast('Você já está nessa lista'); }
+    toast('Procurando a lista…');
+    fbReq('GET', '/listas/' + code).then(function(m){
+      var name = m.fields && m.fields.name ? m.fields.name.stringValue : 'Lista compartilhada';
+      var l = { id: uid(), name: name, items: [], created: Date.now(), sync: code };
+      S.lists.push(l); S.curList = l.id; save();
+      return syncList(l).then(function(){ saveRaw(); closeSheet(); setMode('lists'); renderPanel(); toast('Você entrou na lista ' + name); });
+    }).catch(function(e){ toast(e && e.status === 404 ? 'Código não encontrado. Confira e tente de novo.' : 'Sem conexão. Tente de novo com internet.'); });
+  };
+}
+
 /* ---------- ações em eventos ---------- */
 function downloadICS(e){
+  if (NATIVE) return Nat.shareFile(safeName(e.title) + '.ics', P.toICS(evD(e)));
   var ics = P.toICS(evD(e));
   var blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
   var file = null;
@@ -397,6 +855,7 @@ function safeName(t){ return String(t).replace(/[^\w\- ]+/g, '').trim().slice(0,
 /* Abre o Google Agenda com o evento preenchido; a pessoa só toca em Salvar.
    auto = chamado logo após criar (pode ser bloqueado se não veio de um toque, ex.: voz). */
 function openGoogle(e, auto){
+  if (NATIVE) return Nat.saveToCal(e);
   var u = P.googleURL(evD(e));
   var w = null;
   try { w = window.open(u, '_blank'); } catch (x) {}
@@ -483,7 +942,7 @@ function openEdit(id, dayHint, key){
     if (isNew) { data.id = uid(); data.exdates = []; data.created = Date.now(); S.events.push(data); }
     else Object.assign(e, data);
     save(); closeSheet(); renderAll(); tick(); toast('Salvo');
-    if (isNew && S.cfg.autoCal) openGoogle(data, true);
+    if (isNew && S.cfg.autoCal && !NATIVE) openGoogle(data, true);
   };
   if (!isNew) {
     $('#eIcs').onclick = function(){ downloadICS(e); };
@@ -494,29 +953,35 @@ function openEdit(id, dayHint, key){
 
 /* ---------- menu ---------- */
 function openMenu(){
+  if (NATIVE) return Nat.refresh().then(openMenuNow);
+  openMenuNow();
+}
+function openMenuNow(){
   var perm = ('Notification' in window) ? Notification.permission : 'unsupported';
+  if (NATIVE) perm = Nat.st.notif === 'granted' ? (Nat.st.exact === 'granted' ? 'granted' : 'inexact') : Nat.st.notif === 'denied' ? 'denied' : 'default';
   openSheet('<h2>Ajustes</h2>' +
     '<div class="f"><label>Aviso padrão dos novos compromissos</label><select id="mR">' + REM.map(function(x){ return '<option value="' + x[0] + '"' + (x[0] === S.cfg.remind ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></div>' +
-    '<div class="sw"><span>Sempre salvar na agenda do celular<br><small style="color:var(--ink-2)">Abre o Google Agenda ao criar; toque em Salvar lá</small></span><input type="checkbox" id="mAC"' + (S.cfg.autoCal ? ' checked' : '') + ' style="width:22px;height:22px;flex:none"></div>' +
-    '<button class="menu-i" id="mN">🔔 Avisos neste aparelho: <b>' + (perm === 'granted' ? 'ativados' : perm === 'denied' ? 'bloqueados (libere nas configurações do navegador)' : perm === 'unsupported' ? 'indisponíveis' : 'toque para ativar') + '</b></button>' +
-    '<button class="menu-i" id="mAll">📅 Salvar tudo na agenda do celular (.ics)</button>' +
+    '<div class="sw"><span>Sempre salvar na agenda do celular<br><small style="color:var(--ink-2)">' + (NATIVE ? 'Grava direto na agenda do celular: um segundo aviso, de segurança' : 'Abre o Google Agenda ao criar; toque em Salvar lá') + '</small></span><input type="checkbox" id="mAC"' + (S.cfg.autoCal ? ' checked' : '') + ' style="width:22px;height:22px;flex:none"></div>' +
+    '<button class="menu-i" id="mN">🔔 Avisos neste aparelho: <b>' + (perm === 'granted' ? 'ativados' : perm === 'inexact' ? 'ativados, mas sem hora exata (toque para permitir alarmes)' : perm === 'denied' ? (NATIVE ? 'bloqueados (libere em Configurações › Apps › Agenda Chat)' : 'bloqueados (libere nas configurações do navegador)') : perm === 'unsupported' ? 'indisponíveis' : 'toque para ativar') + '</b></button>' +
+    '<button class="menu-i" id="mAll">📅 ' + (NATIVE ? 'Mandar todos para a agenda do celular' : 'Salvar tudo na agenda do celular (.ics)') + '</button>' +
     '<button class="menu-i" id="mExp">⬇️ Fazer backup (arquivo)</button>' +
     '<button class="menu-i" id="mImp">⬆️ Restaurar backup</button>' +
     '<button class="menu-i" id="mClr" style="color:var(--danger)">🗑️ Limpar conversa</button>' +
-    '<p class="note">Os avisos aparecem enquanto o app está aberto ou ativo em segundo plano. Para o celular avisar mesmo com o app fechado, use <b>Salvar no celular</b> no compromisso: a agenda do Android passa a cuidar do alarme.</p>' +
+    '<p class="note">' + (NATIVE ? 'Os avisos ficam agendados no próprio Android e tocam mesmo com o app fechado. Com a opção acima ligada, cada compromisso também vai para a agenda do celular, que avisa de novo.' : 'Os avisos aparecem enquanto o app está aberto ou rodando em segundo plano. Para garantir o aviso com o app fechado, ligue a opção acima: a agenda do celular também avisa.') + '</p>' +
     '<div class="sheet-acts"><button class="btn" id="mOk">Fechar</button></div>');
   $('#mR').onchange = function(){ S.cfg.remind = +this.value; save(); };
-  $('#mAC').onchange = function(){ S.cfg.autoCal = this.checked; save(); };
+  $('#mAC').onchange = function(){ S.cfg.autoCal = this.checked; save(); if (NATIVE && this.checked) toast('Os compromissos vão para a agenda do celular'); };
   $('#mOk').onclick = closeSheet;
-  $('#mN').onclick = function(){ askNotif(function(){ openMenu(); }); };
+  $('#mN').onclick = function(){ if (NATIVE) return Nat.askNotif(function(){ openMenu(); }); askNotif(function(){ openMenu(); }); };
   $('#mClr').onclick = function(){ if (confirm('Limpar a conversa? Os compromissos continuam salvos.')) { S.msgs = []; S.draft = null; save(); closeSheet(); welcome(); } };
   $('#mAll').onclick = function(){
     if (!S.events.length) return toast('Nenhum compromisso ainda');
+    if (NATIVE) { S.events.forEach(function(e){ e.wantCal = true; }); save(); closeSheet(); return toast('Mandando para a agenda do celular'); }
     var body = S.events.map(function(e){ var t = P.toICS(evD(e)); return t.replace(/^BEGIN:VCALENDAR[\s\S]*?(BEGIN:VEVENT)/, '$1').replace(/END:VCALENDAR\s*$/, ''); }).join('');
     var ics = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Agenda Chat//PT-BR//EN\r\nCALSCALE:GREGORIAN\r\n' + body + 'END:VCALENDAR\r\n';
     downloadBlob(new Blob([ics], { type: 'text/calendar;charset=utf-8' }), 'agenda-completa.ics');
   };
-  $('#mExp').onclick = function(){ downloadBlob(new Blob([JSON.stringify({ events: S.events, cfg: S.cfg }, null, 1)], { type: 'application/json' }), 'agenda-backup-' + P.ymd(new Date()) + '.json'); };
+  $('#mExp').onclick = function(){ downloadBlob(new Blob([JSON.stringify({ events: S.events, tasks: S.tasks, lists: S.lists, cfg: S.cfg }, null, 1)], { type: 'application/json' }), 'agenda-backup-' + P.ymd(new Date()) + '.json'); };
   $('#mImp').onclick = function(){
     var inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
     inp.onchange = function(){
@@ -527,7 +992,7 @@ function openMenu(){
           var j = JSON.parse(rd.result);
           if (!j.events || !Array.isArray(j.events)) throw 0;
           if (!confirm('Restaurar ' + j.events.length + ' compromissos? Os atuais serão substituídos.')) return;
-          S.events = j.events; if (j.cfg) S.cfg = Object.assign(S.cfg, j.cfg); save(); closeSheet(); renderAll(); toast('Backup restaurado');
+          S.events = j.events; if (j.tasks) S.tasks = j.tasks; if (j.lists) S.lists = j.lists; if (j.cfg) S.cfg = Object.assign(S.cfg, j.cfg); save(); closeSheet(); renderAll(); toast('Backup restaurado');
         } catch (x) { toast('Arquivo inválido'); }
       };
       rd.readAsText(f);
@@ -536,6 +1001,7 @@ function openMenu(){
   };
 }
 function downloadBlob(blob, name){
+  if (NATIVE) { blob.text().then(function(t){ Nat.shareFile(name, t); }); return; }
   var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 4000);
 }
@@ -594,6 +1060,143 @@ function renderNext(){
 }
 function renderAll(){ renderMsgs(false); renderCal(); renderNext(); }
 
+/* ---------- app Android ---------- */
+var Nat = !NATIVE ? null : (function(){
+  var PL = window.Capacitor.Plugins, LN = PL.LocalNotifications, CAL = PL.CapacitorCalendar;
+  var st = { notif: 'prompt', exact: 'prompt', cal: 'prompt' }, tmr = null, running = false, again = false;
+  function num(s){ var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h) % 2000000000 + 1; }
+
+  /* avisos: agenda no Android os próximos 30 dias (refeito a cada mudança) */
+  function schedule(){
+    var now = Date.now(), list = [];
+    occ(P.midnight(new Date()), P.addDays(P.midnight(new Date()), 30)).forEach(function(o){
+      var at = fireAtOf(o.ev, o.date);
+      if (!at || at <= now + 1000) return;
+      if (o.ev.created && o.ev.created > at) return;
+      list.push({ at: at, o: o });
+    });
+    list.sort(function(a, b){ return a.at - b.at; });
+    list = list.slice(0, 60);
+    var notifs = list.map(function(x){
+      var e = x.o.ev, mins = Math.round((x.o.date.getTime() - x.at) / 60000);
+      var body = e.allDay ? 'Compromisso de hoje' : (mins > 0 ? 'Começa em ' + (mins >= 60 && mins % 60 === 0 ? (mins / 60) + (mins === 60 ? ' hora' : ' horas') : mins + ' min') : 'Começa agora') + ' · ' + hm(x.o.date);
+      return { id: num(e.id + '|' + x.o.key), title: e.title, body: body, channelId: 'avisos', schedule: { at: new Date(x.at), allowWhileIdle: true },
+               isExactNotification: st.exact === 'granted', extra: { ev: e.id } };
+    });
+    taskFires(30).forEach(function(x){
+      notifs.push({ id: num('t|' + x.t.id + '|' + x.key), title: 'Lembrete', body: x.t.title, channelId: 'avisos', actionTypeId: 'LEMBRETE',
+                    schedule: { at: new Date(x.at), allowWhileIdle: true }, isExactNotification: st.exact === 'granted', extra: { task: x.t.id } });
+    });
+    return LN.getPending().then(function(p){
+      return p.notifications.length ? LN.cancel({ notifications: p.notifications.map(function(n){ return { id: n.id }; }) }) : null;
+    }).then(function(){ return notifs.length ? LN.schedule({ notifications: notifs }) : null; });
+  }
+
+  /* agenda do celular: grava, atualiza e apaga para acompanhar o app */
+  function sig(e){ return JSON.stringify([e.title, e.start, e.allDay, e.durMin, e.recur, e.exdates || [], e.remind]); }
+  function wants(e){ return S.cfg.autoCal || e.wantCal; }
+  function calOpts(e){
+    var o = { title: e.title, startDate: e.start, endDate: e.allDay ? P.addDays(new Date(e.start), 1).getTime() : e.start + e.durMin * 60000, isAllDay: !!e.allDay };
+    if (!e.allDay && e.remind != null && e.remind >= 0) o.alerts = [e.remind];
+    if (e.recur) {
+      o.recurrence = { frequency: e.recur.freq.toLowerCase(), interval: Math.max(1, e.recur.interval || 1) };
+      if (e.recur.freq === 'WEEKLY') o.recurrence.byWeekDay = (e.recur.byday && e.recur.byday.length ? e.recur.byday : [new Date(e.start).getDay()]).map(function(d){ return d === 0 ? 7 : d; });
+    }
+    return o;
+  }
+  function calAccess(){
+    return CAL.requestFullCalendarAccess().then(function(r){ st.cal = r.result; return r.result === 'granted'; }).catch(function(){ return false; });
+  }
+  function syncCal(){
+    var todo = [], ids = {};
+    S.events.forEach(function(e){
+      ids[e.id] = 1;
+      var c = S.cal[e.id];
+      if (wants(e) && (!c || c.sig !== sig(e))) todo.push(['put', e]);
+    });
+    Object.keys(S.cal).forEach(function(id){ if (!ids[id]) todo.push(['del', id]); });
+    if (!todo.length) return Promise.resolve();
+    return calAccess().then(function(ok){
+      if (!ok) return;
+      return todo.reduce(function(p, t){
+        return p.then(function(){
+          if (t[0] === 'del') { var old = S.cal[t[1]]; delete S.cal[t[1]]; return CAL.deleteEvent({ id: old.id, span: 1 }).catch(function(){}); }
+          var e = t[1], c = S.cal[e.id];
+          return (c ? CAL.deleteEvent({ id: c.id, span: 1 }).catch(function(){}) : Promise.resolve()).then(function(){
+            return CAL.createEvent(calOpts(e));
+          }).then(function(r){
+            if (!r || !r.id) return;
+            S.cal[e.id] = { id: r.id, sig: sig(e) }; e.savedCal = Date.now();
+            return (e.exdates || []).reduce(function(q, k){
+              var d = k.split('-'), s = new Date(e.start), at = new Date(+d[0], +d[1] - 1, +d[2], s.getHours(), s.getMinutes()).getTime();
+              return q.then(function(){ return CAL.deleteEvent({ id: r.id, instanceDate: at, span: 0 }).catch(function(){}); });
+            }, Promise.resolve());
+          }).catch(function(){});
+        });
+      }, Promise.resolve()).then(function(){ saveRaw(); renderMsgs(false); });
+    });
+  }
+
+  function run(){
+    if (running) { again = true; return; }
+    running = true;
+    Promise.all([schedule().catch(function(){}), syncCal().catch(function(){})]).then(function(){
+      running = false; if (again) { again = false; run(); }
+    });
+  }
+  function changed(){ clearTimeout(tmr); tmr = setTimeout(run, 400); }
+  function refresh(){
+    return Promise.all([
+      LN.checkPermissions().then(function(r){ st.notif = r.display; }).catch(function(){}),
+      LN.checkExactNotificationSetting().then(function(r){ st.exact = r.exact_alarm; }).catch(function(){}),
+      CAL.checkPermission({ scope: 'readCalendar' }).then(function(r){ st.cal = r.result; }).catch(function(){})
+    ]);
+  }
+  function init(){
+    LN.createChannel({ id: 'avisos', name: 'Avisos dos compromissos', importance: 5, visibility: 1, vibration: true }).catch(function(){});
+    LN.registerActionTypes({ types: [{ id: 'LEMBRETE', actions: [{ id: 'done', title: '✓ Finalizar' }] }] }).catch(function(){});
+    LN.addListener('localNotificationActionPerformed', function(a){
+      var b = document.querySelector('.bar button[data-tab="chat"]'); if (b) b.click();
+      var tid = a && a.notification && a.notification.extra && a.notification.extra.task, t = tid && findTask(tid);
+      if (t && a.actionId === 'done') { if (!t.done) finishTask(t); toast('Lembrete finalizado'); }
+      else if (t) setMode('tasks');
+    });
+    LN.requestPermissions().then(function(r){ st.notif = r.display; return refresh(); }).then(function(){
+      if (st.notif === 'granted' && st.exact !== 'granted' && !S.cfg.askedExact) {
+        S.cfg.askedExact = true; saveRaw();
+        bot('Para eu te avisar na hora certinha mesmo com o app fechado, permita "Alarmes e lembretes" para o Agenda Chat na próxima tela.', {});
+        setTimeout(function(){ LN.changeExactNotificationSetting().then(function(r){ st.exact = r.exact_alarm; changed(); }).catch(function(){}); }, 1800);
+      }
+      changed();
+    });
+    document.addEventListener('resume', function(){ refresh().then(changed); });
+    window.Capacitor.Plugins.App && window.Capacitor.Plugins.App.addListener && window.Capacitor.Plugins.App.addListener('resume', function(){ refresh().then(changed); });
+  }
+  return {
+    init: init, changed: changed, st: st, refresh: refresh,
+    saveToCal: function(e){ e.wantCal = true; saveRaw(); calAccess().then(function(ok){ if (!ok) return toast('Libere o acesso à agenda nas configurações do Android'); changed(); toast('Salvo na agenda do celular'); }); },
+    askNotif: function(cb){
+      (st.notif !== 'granted' ? LN.requestPermissions().then(function(r){ st.notif = r.display; }) : st.exact !== 'granted' ? LN.changeExactNotificationSetting().then(function(r){ st.exact = r.exact_alarm; }) : Promise.resolve())
+        .catch(function(){}).then(function(){ changed(); cb && cb(); });
+    },
+    shareText: function(text){ PL.Share.share({ text: text, dialogTitle: 'Enviar código' }).catch(function(){}); },
+    shareFile: function(name, text){
+      var FS = PL.Filesystem, SH = PL.Share;
+      FS.writeFile({ path: name, data: text, directory: 'CACHE', encoding: 'utf8' }).then(function(r){ return SH.share({ title: name, files: [r.uri] }); }).catch(function(){ toast('Não consegui gerar o arquivo'); });
+    },
+    listen: function(btn){
+      var SP = PL.SpeechRecognition;
+      SP.requestPermissions().then(function(){
+        btn.classList.add('rec');
+        return SP.start({ language: 'pt-BR', maxResults: 1, popup: true, partialResults: false, prompt: 'Fale o compromisso' });
+      }).then(function(r){
+        btn.classList.remove('rec');
+        var t = r && r.matches && r.matches[0]; if (t) handle(t.charAt(0).toUpperCase() + t.slice(1));
+      }).catch(function(){ btn.classList.remove('rec'); });
+    }
+  };
+})();
+
 /* ---------- avisos ---------- */
 function askNotif(cb){
   if (!('Notification' in window)) { toast('Este navegador não tem avisos'); return cb && cb(); }
@@ -629,15 +1232,17 @@ function tick(){
     }
     addMsgQuiet({ role: 'rem', text: o.ev.title + ' · ' + msg, eventId: o.ev.id });
     S.msgs[S.msgs.length - 1].ts = Date.now();
-    if (now - at < 5 * 60000) notify(o.ev.title, msg + (o.ev.allDay ? '' : ' · ' + hm(o.date)), k);
+    if (now - at < 5 * 60000 && !NATIVE) notify(o.ev.title, msg + (o.ev.allDay ? '' : ' · ' + hm(o.date)), k);
     if (!$('#tab-chat').classList.contains('on')) $('#chatDot').hidden = false;
   });
+  if (tickTasks(now)) changed = true;
   if (changed) { save(); renderMsgs(true); }
   scheduleTriggers();
 }
 /* Se o navegador suportar avisos agendados (Chrome com recurso experimental), deixa-os prontos. */
 var trigSig = '';
 function scheduleTriggers(){
+  if (NATIVE) return;
   try {
     if (!('showTrigger' in Notification.prototype) || typeof TimestampTrigger === 'undefined' || Notification.permission !== 'granted' || !navigator.serviceWorker) return;
     var now = Date.now(), list = [];
@@ -689,7 +1294,10 @@ function itemClick(ev){
 }
 $('#daylist').onclick = itemClick; $('#nextwrap').onclick = itemClick;
 
+$('#panel').onclick = extraClick;
+document.querySelectorAll('#seg button').forEach(function(b){ b.onclick = function(){ setMode(b.dataset.m); }; });
 $('#msgs').onclick = function(ev){
+  if (extraClick(ev)) return;
   var b = ev.target.closest('button'); if (!b) return;
   if (b.dataset.ex) { $('#inp').value = b.dataset.ex; syncBtns(); $('#inp').focus(); return; }
   if (b.dataset.pick) {
@@ -716,6 +1324,7 @@ $('#composer').addEventListener('submit', function(ev){
 /* voz */
 var SR = window.SpeechRecognition || window.webkitSpeechRecognition, rec = null;
 $('#micBtn').onclick = function(){
+  if (NATIVE) return Nat.listen(this);
   if (!SR) return;
   var btn = this;
   if (rec) { rec.stop(); return; }
@@ -735,13 +1344,18 @@ $('#micBtn').onclick = function(){
   };
   try { rec.start(); } catch (x) { rec = null; btn.classList.remove('rec'); }
 };
+if (NATIVE) SR = true;
 if (!SR) $('#micBtn').hidden = true;
 
 /* ---------- início ---------- */
 if (!S.msgs.length) welcome();
+else if (!S.cfg.featV9) bot('Novidade: agora também anoto lembretes que repetem todo dia até você finalizar, e listas (mercado, farmácia...). Use os botões Lembretes e Listas lá em cima, ou escreva aqui mesmo:', { examples: ['Lembrar todo dia de pagar o João', 'Mercado: arroz, feijão e café', 'Paguei o João'] });
+S.cfg.featV9 = true; saveRaw();
+renderPanel(); syncAll(true);
 updateBanner(); renderAll(); syncBtns(); tick();
 var m0 = $('#msgs'); m0.scrollTop = m0.scrollHeight;
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function(){});
+if (NATIVE) Nat.init();
+else if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function(){});
 })();
 </script>
 </body>

@@ -1,9 +1,9 @@
 /* Agenda Chat: guarda o app no celular para abrir sem internet e mostra os avisos.
    Ao publicar uma versão nova, aumente VERSAO. */
-const VERSAO = 'v7';
+const VERSAO = 'v10';
 const CACHE = 'agenda-' + VERSAO;
 const ARQUIVOS = [
-  './', './index.html', './parser.js?v=7', './manifest.webmanifest',
+  './', './index.html', './parser.js?v=8', './firebase-config.js', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './favicon-64.png'
 ];
 

@@ -7,6 +7,8 @@
   var MES_RE = 'janeiro|jan|fevereiro|fev|marco|mar|abril|abr|maio|mai|junho|jun|julho|jul|agosto|ago|setembro|set|outubro|out|novembro|nov|dezembro|dez';
   var DIAS = { dom: 0, seg: 1, ter: 2, qua: 3, qui: 4, sex: 5, sab: 6 };
   var WD = '(?:domingo|segunda(?:[- ]feira)?|terca(?:[- ]feira)?|quarta(?:[- ]feira)?|quinta(?:[- ]feira)?|sexta(?:[- ]feira)?|sabado)';
+  // dia da semana no singular ou plural (sabados, segundas-feiras)
+  var WDS = '(?:domingos?|segundas?(?:[- ]feiras?)?|tercas?(?:[- ]feiras?)?|quartas?(?:[- ]feiras?)?|quintas?(?:[- ]feiras?)?|sextas?(?:[- ]feiras?)?|sabados?)';
   var NUM = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, quinze: 15 };
 
   function num(s) {
@@ -89,7 +91,11 @@
     var dayOfMonth = null;
     if ((mt = ctx.take(/\b(?:todos?\s+(?:os\s+)?|toda\s+)?(?:de\s+)?segunda\s+a\s+sexta\b|\b(?:todos?\s+(?:os\s+)?)?dias\s+uteis\b/))) {
       r.recur = { freq: 'WEEKLY', interval: 1, byday: [1, 2, 3, 4, 5] };
-    } else if ((mt = ctx.take(new RegExp('\\b(?:todas?\\s+(?:as\\s+)?|todos?\\s+(?:os\\s+)?)(' + WD + '(?:\\s*(?:,|e)\\s*' + WD + ')*)\\b')))) {
+    } else if (ctx.take(/\b(?:todos?\s+(?:os\s+)?fins?|todo\s+fim|nos\s+fins|aos\s+fins)\s+de\s+semana\b/)) {
+      r.recur = { freq: 'WEEKLY', interval: 1, byday: [0, 6] };
+    } else if ((mt = ctx.take(new RegExp('\\b(?:todas?\\s+(?:as\\s+)?|todos?\\s+(?:os\\s+)?)(' + WDS + '(?:\\s*(?:,|e)\\s*' + WDS + ')*)\\b'))) ||
+               // "aos sábados", "sábados e domingos": plural sem "todo" também repete
+               (mt = ctx.take(new RegExp('(?:\\b(?:aos?|as|nos?|nas?)\\s+)?\\b(' + WDS + '(?:\\s*(?:,|e)\\s*' + WDS + ')*)\\b'), function (m) { return /s\b/.test(m[1]); }))) {
       var list = mt[1].match(new RegExp(WD, 'g')) || [];
       var by = [];
       list.forEach(function (n) { var i = wdIndex(n); if (by.indexOf(i) < 0) by.push(i); });
